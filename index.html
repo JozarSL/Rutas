@@ -79,7 +79,9 @@ function waUrl(d){var p=(d.phone||'').replace(/\D/g,'');if(p.length<=8)p=S.cfg.c
 
 /* ---------- MAPA ---------- */
 var map=L.map('map').setView([14.2,-91.3],14);
-L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}).addTo(map);
+var osm=L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}).addTo(map);
+var sat=L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{maxZoom:19,maxNativeZoom:18,attribution:'Imágenes © Esri'});
+L.control.layers({'Calles':osm,'Satélite':sat},null,{position:'topleft'}).addTo(map);
 var mk=L.layerGroup().addTo(map),line=null,meMk=null,tmpMk=null,rtoken=0;
 map.on('click',function(e){
  if(!S.pick)return;readForm();S.draft.lat=e.latlng.lat;S.draft.lng=e.latlng.lng;S.pick=false;render();

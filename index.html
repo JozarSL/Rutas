@@ -52,6 +52,10 @@ nav button.on{color:var(--ok);font-weight:800}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .pin{width:30px;height:30px;border-radius:50%;background:var(--btn);color:var(--btnt);border:3px solid #fff;display:grid;place-items:center;font-weight:800;font-size:14px;box-shadow:0 1px 5px rgba(0,0,0,.4)}
 .pin.sel{background:#f59e0b;color:#14213d}
+.tro{transform:translate(-50%,-50%);white-space:nowrap;background:rgba(20,33,61,.85);color:#fff;border-radius:6px;padding:2px 7px;font-size:12px;font-weight:800;pointer-events:none}
+.tro.seg{background:rgba(180,83,9,.92)}
+#map.zlow .sl{display:none}
+.pin.done{background:#16a34a;color:#fff}.pin.fail{background:#dc2626;color:#fff}.stop.failc .n{background:#dc2626;color:#fff}
 </style>
 </head>
 <body>
@@ -62,9 +66,10 @@ nav button.on{color:var(--ok);font-weight:800}
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script>
 var KEY='ruta-reparto-gt-v1';
-var S={clients:[],deliveries:[],cfg:{cc:'502'},tab:'hoy',adding:false,draft:{},pick:false,me:null};
-function load(){try{var r=localStorage.getItem(KEY);if(r){var d=JSON.parse(r);S.clients=d.clients||[];S.deliveries=d.deliveries||[];S.cfg=d.cfg||S.cfg}}catch(e){}}
-function save(){try{localStorage.setItem(KEY,JSON.stringify({clients:S.clients,deliveries:S.deliveries,cfg:S.cfg}))}catch(e){}}
+var S={clients:[],deliveries:[],cfg:{cc:'502'},tab:'hoy',adding:false,draft:{},pick:false,pickTr:null,trochas:{},me:null};
+var DEF={1:[14.085464,-91.315597],2:[14.079899,-91.320722],3:[14.074243,-91.325899],4:[14.068354,-91.331201],5:[14.0628,-91.336321],6:[14.057046,-91.341583],7:[14.051469,-91.34672],8:[14.045799,-91.351933],9:[14.0401175,-91.357229],10:[14.034436,-91.362525],11:[14.028688,-91.367661],12:[14.023045,-91.372843],13:[14.017348,-91.37803],14:[14.012277,-91.382475]};
+function load(){try{var r=localStorage.getItem(KEY);if(r){var d=JSON.parse(r);S.clients=d.clients||[];S.deliveries=d.deliveries||[];S.cfg=d.cfg||S.cfg;S.trochas=d.trochas||{}}}catch(e){}}
+function save(){try{localStorage.setItem(KEY,JSON.stringify({clients:S.clients,deliveries:S.deliveries,cfg:S.cfg,trochas:S.trochas}))}catch(e){}}
 function today(){var d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')}
 function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
 function money(n){return 'Q'+(Number(n)||0).toLocaleString('es-GT',{maximumFractionDigits:2})}
@@ -84,14 +89,49 @@ var sat=L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_
 L.control.layers({'Calles':osm,'Satélite':sat},null,{position:'topleft'}).addTo(map);
 var mk=L.layerGroup().addTo(map),line=null,meMk=null,tmpMk=null,rtoken=0;
 map.on('click',function(e){
+ if(S.pickTr){S.trochas[S.pickTr]=[e.latlng.lat,e.latlng.lng];S.pickTr=null;save();S.tab='clientes';render();window.scrollTo(0,0);return}
  if(!S.pick)return;readForm();S.draft.lat=e.latlng.lat;S.draft.lng=e.latlng.lng;S.pick=false;render();
 });
-function pend(){var t=today();return S.deliveries.filter(function(d){return d.date===t&&!d.done})}
+function pend(){var t=today();return S.deliveries.filter(function(d){return d.date===t&&!d.done&&!d.failed})}
+var trL=L.layerGroup().addTo(map);
+var RD=[[14.009454,-91.33445],[14.034436,-91.362525],[14.046636,-91.376342],[14.059073,-91.390692]];
+function lbl(c,t,cls){L.marker(c,{interactive:false,icon:L.divIcon({className:'',html:'<div class="tro '+(cls||'')+'">'+t+'</div>',iconSize:[0,0]})}).addTo(trL)}
+var OFF=[[-0.024982,0.028075],[0.0122,-0.013817],[0.024637,-0.028167]];
+var EX={6:[[14.044965,-91.327398],[14.06931,-91.355841],[14.08158,-91.369775]],7:[[14.027011,-91.318378],[14.063747,-91.360819],[14.076036,-91.374915]],8:[[14.021197,-91.323748],[14.058018,-91.365976],[14.070297,-91.380139]],10:[RD[0],RD[2],RD[3]],11:[[14.004302,-91.339341],[14.040892,-91.381508],[14.053316,-91.395833]]};
+function roadPts(n){var A=S.trochas[n],e=EX[n];
+ if(e)return [e[0],A,e[1],e[2]];
+ return [0,1,2].map(function(i){return [A[0]+OFF[i][0],A[1]+OFF[i][1]]}).slice(0,1).concat([A]).concat([1,2].map(function(i){return [A[0]+OFF[i][0],A[1]+OFF[i][1]]}))}
+var osmWays=[],OK='ruta-osm-v1';
+function pdist(p,a,b){var k=111320*Math.cos(p[0]*Math.PI/180),px=p[1]*k,py=p[0]*110574,ax=a[1]*k,ay=a[0]*110574,bx=b[1]*k,by=b[0]*110574,dx=bx-ax,dy=by-ay,t=(dx||dy)?((px-ax)*dx+(py-ay)*dy)/(dx*dx+dy*dy):0;t=Math.max(0,Math.min(1,t));return Math.hypot(px-(ax+t*dx),py-(ay+t*dy))}
+function nearLines(p){var m=1e9;for(var n=1;n<=13;n++){if(!S.trochas[n])continue;var P=roadPts(n);for(var i=0;i<3;i++){var d=pdist(p,P[i],P[i+1]);if(d<m)m=d}}return m}
+function loadOSM(force){
+ if(!force){try{var c=JSON.parse(localStorage.getItem(OK));if(c&&Date.now()-c.t<2592e6){osmWays=c.w;drawTrochas();return}}catch(e){}}
+ var q='[out:json][timeout:40];way["highway"](13.98,-91.405,14.115,-91.30);out geom;';
+ fetch('https://overpass-api.de/api/interpreter',{method:'POST',body:'data='+encodeURIComponent(q)}).then(function(r){return r.json()}).then(function(j){
+  var out=[];(j.elements||[]).forEach(function(e){if(!e.geometry)return;var pts=e.geometry.map(function(g){return [Math.round(g.lat*1e5)/1e5,Math.round(g.lon*1e5)/1e5]});
+   var ok=pts.filter(function(p){return nearLines(p)<70}).length;if(ok>=pts.length*0.6)out.push({p:pts,n:(e.tags&&e.tags.name)||''})});
+  osmWays=out;try{localStorage.setItem(OK,JSON.stringify({t:Date.now(),w:out}))}catch(e){}
+  drawTrochas();if(force)alert('Calles encontradas en el mapa: '+out.length)
+ }).catch(function(){if(force)alert('No se pudo consultar el mapa. Revisa tu internet e intenta de nuevo.')});
+}
+function drawRoad(){
+ for(var n=1;n<=13;n++){if(S.trochas[n])L.polyline(roadPts(n),{color:'#f59e0b',weight:2,opacity:.8,interactive:false}).addTo(trL)}
+ osmWays.forEach(function(w){L.polyline(w.p,{color:'#f59e0b',weight:4,opacity:.9,interactive:false}).addTo(trL);if(w.n)lbl(w.p[Math.floor(w.p.length/2)],w.n,'seg')});
+ for(var n=1;n<=13;n++){if(!S.trochas[n])continue;var P=roadPts(n);
+  [['La Diecita',0],['Calle Vieja',1],['Calle del Banco',2]].forEach(function(q){var a=P[q[1]],b=P[q[1]+1];lbl([(a[0]+b[0])/2,(a[1]+b[1])/2],q[0],'seg sl')})}
+ lbl([14.097614,-91.304359],'El Tigre','seg');
+}
+function drawTrochas(){trL.clearLayers();drawRoad();Object.keys(S.trochas).forEach(function(n){var c=S.trochas[n];
+ L.marker(c,{interactive:false,icon:L.divIcon({className:'',html:'<div class="tro">Trocha '+n+'</div>',iconSize:[0,0]})}).addTo(trL)})}
 function drawMap(){
- mk.clearLayers();if(line){map.removeLayer(line);line=null}if(tmpMk){map.removeLayer(tmpMk);tmpMk=null}
+ drawTrochas();mk.clearLayers();if(line){map.removeLayer(line);line=null}if(tmpMk){map.removeLayer(tmpMk);tmpMk=null}
  var p=pend(),pts=[];if(S.me)pts.push(S.me);
  p.forEach(function(d,i){if(!hasPos(d))return;pts.push([d.lat,d.lng]);
   L.marker([d.lat,d.lng],{icon:L.divIcon({className:'',html:'<div class="pin">'+(i+1)+'</div>',iconSize:[30,30],iconAnchor:[15,15]})}).bindPopup(esc(d.name)).addTo(mk)});
+ var dd=S.deliveries.filter(function(d){return d.date===today()&&d.done&&dpos(d)}).sort(function(a,b){return (a.doneAt||0)-(b.doneAt||0)});
+ dd.forEach(function(d){L.marker(dpos(d),{icon:L.divIcon({className:'',html:'<div class="pin done">✓</div>',iconSize:[30,30],iconAnchor:[15,15]})}).bindPopup(esc(d.name)).addTo(mk)});
+ if(dd.length>1)L.polyline(dd.map(dpos),{color:'#16a34a',weight:4,opacity:.9}).addTo(mk);
+ S.deliveries.filter(function(d){return d.date===today()&&d.failed&&hasPos(d)}).forEach(function(d){L.marker([d.lat,d.lng],{icon:L.divIcon({className:'',html:'<div class="pin fail">✕</div>',iconSize:[30,30],iconAnchor:[15,15]})}).bindPopup(esc(d.name)+': '+esc(d.reason||'')).addTo(mk)});
  if(S.me){if(meMk)map.removeLayer(meMk);meMk=L.circleMarker(S.me,{radius:8,color:'#fff',weight:3,fillColor:'#2563eb',fillOpacity:1}).addTo(map)}
  if(hasPos(S.draft)){tmpMk=L.marker([S.draft.lat,S.draft.lng],{icon:L.divIcon({className:'',html:'<div class="pin sel">+</div>',iconSize:[30,30],iconAnchor:[15,15]})}).addTo(map)}
  if(pts.length>1){
@@ -121,7 +161,7 @@ function sortRoute(){
 }
 function doSort(){
  var t=today(),idx=[],items=[];
- S.deliveries.forEach(function(d,i){if(d.date===t&&!d.done){idx.push(i);items.push(d)}});
+ S.deliveries.forEach(function(d,i){if(d.date===t&&!d.done&&!d.failed){idx.push(i);items.push(d)}});
  var withPos=items.filter(hasPos),noPos=items.filter(function(d){return !hasPos(d)}),out=[];
  var cur=S.me||(withPos[0]?[withPos[0].lat,withPos[0].lng]:null);
  while(withPos.length){var bi=0,bd=1e9;withPos.forEach(function(d,k){var x=dist(cur,[d.lat,d.lng]);if(x<bd){bd=x;bi=k}});
@@ -131,22 +171,34 @@ function doSort(){
 }
 function act(a,id){
  var d=byId(id),ix=S.deliveries.indexOf(d);
- if(a==='done')d.done=true;else if(a==='undo')d.done=false;else if(a==='pay')d.paid=!d.paid;
+ if(a==='done'){d.done=true;d.failed=false;d.reason='';d.doneAt=Date.now();trackPos(d)}
+ else if(a==='undo'){d.done=false;d.failed=false;d.reason='';d.doneAt=0;d.dlat=d.dlng=undefined}
+ else if(a==='ask'){S.failFor=(S.failFor===id?null:id)}
+ else if(a==='retry'){d.failed=false;d.reason=''}
+ else if(a==='tomorrow'){var tm=new Date();tm.setDate(tm.getDate()+1);d.date=tm.getFullYear()+'-'+String(tm.getMonth()+1).padStart(2,'0')+'-'+String(tm.getDate()).padStart(2,'0');d.failed=false;d.reason=''}
+ else if(a==='pay')d.paid=!d.paid;
  else if(a==='del'){if(!confirm('¿Quitar esta entrega?'))return;S.deliveries.splice(ix,1)}
  else{var t=today(),dir=a==='up'?-1:1,j=ix+dir;
-  while(j>=0&&j<S.deliveries.length&&(S.deliveries[j].date!==t||S.deliveries[j].done))j+=dir;
+  while(j>=0&&j<S.deliveries.length&&(S.deliveries[j].date!==t||S.deliveries[j].done||S.deliveries[j].failed))j+=dir;
   if(j>=0&&j<S.deliveries.length){var tmp=S.deliveries[ix];S.deliveries[ix]=S.deliveries[j];S.deliveries[j]=tmp}}
  save();render();
 }
+function setFail(id,r){var d=byId(id);d.failed=true;d.done=false;d.reason=r;d.failedAt=Date.now();S.failFor=null;save();render()}
+function trackPos(d){if(!navigator.geolocation)return;navigator.geolocation.getCurrentPosition(function(p){d.dlat=p.coords.latitude;d.dlng=p.coords.longitude;save();if(S.tab==='hoy')drawMap()},function(){},{enableHighAccuracy:true,timeout:10000,maximumAge:30000})}
+function dpos(d){return typeof d.dlat==='number'?[d.dlat,d.dlng]:(hasPos(d)?[d.lat,d.lng]:null)}
+function reasonPanel(id){return '<div class="row" style="margin:8px 0">'+['No estaba','No contestó','No encontré la casa','Canceló el pedido','Otro motivo'].map(function(r){return '<button class="sm" onclick="setFail(\''+id+'\',\''+r+'\')">'+r+'</button>'}).join('')+'</div>'}
 function see(id){var d=byId(id);if(d&&hasPos(d)){window.scrollTo(0,0);map.setView([d.lat,d.lng],17)}}
 function stopHtml(d,i){
- return '<div class="card stop'+(d.done?' done':'')+'"><div class="n">'+(d.done?'✓':(i+1))+'</div><div style="flex:1;min-width:0">'+
+ return '<div class="card stop'+(d.done?' done':d.failed?' failc':'')+'"><div class="n">'+(d.done?'✓':d.failed?'✕':(i+1))+'</div><div style="flex:1;min-width:0">'+
  '<div class="nm" onclick="see(\''+d.id+'\')">'+esc(d.name)+'</div>'+
  (d.notes?'<div class="ad">📝 '+esc(d.notes)+'</div>':'')+
  (hasPos(d)?'':'<div class="ad">Sin ubicación en el mapa</div>')+
+ (d.failed?'<div class="ad" style="color:#dc2626">❌ '+esc(d.reason||'No se pudo entregar')+'</div>':'')+
+ (d.done&&d.doneAt?'<div class="ad">Entregado a las '+new Date(d.doneAt).toLocaleTimeString('es-GT',{hour:'2-digit',minute:'2-digit'})+'</div>':'')+
+ (S.failFor===d.id?reasonPanel(d.id):'')+
  '<div class="row" style="margin:8px 0"><b>'+money(d.amount)+'</b><span class="tag '+(d.paid?'paid':'due')+'">'+(d.paid?'Cobrado':'Por cobrar')+'</span></div><div class="row">'+
- (d.done?'<button class="sm" onclick="act(\'undo\',\''+d.id+'\')">Deshacer</button>':
- '<button class="sm ok" onclick="act(\'done\',\''+d.id+'\')">Entregado ✓</button>'+
+ (d.failed?'<button class="sm ok" onclick="act(\'retry\',\''+d.id+'\')">Reintentar hoy</button><button class="sm" onclick="act(\'tomorrow\',\''+d.id+'\')">Pasar a mañana</button>':d.done?'<button class="sm" onclick="act(\'undo\',\''+d.id+'\')">Deshacer</button>':
+ '<button class="sm ok" onclick="act(\'done\',\''+d.id+'\')">Entregado ✓</button>'+'<button class="sm" onclick="act(\'ask\',\''+d.id+'\')">No se pudo</button>'+
  (d.phone?'<a href="'+waUrl(d)+'" target="_blank" rel="noopener"><button class="sm">Voy en camino</button></a>':'')+
  '<button class="sm" onclick="act(\'pay\',\''+d.id+'\')">'+(d.paid?'Quitar cobro':'Marcar cobrado')+'</button>'+
  (hasPos(d)?'<a href="'+mapsUrl(d)+'" target="_blank" rel="noopener"><button class="sm">Abrir en Maps</button></a>':'')+
@@ -154,16 +206,17 @@ function stopHtml(d,i){
  '<button class="sm" onclick="act(\'del\',\''+d.id+'\')" aria-label="Quitar">✕</button></div></div></div>';
 }
 function viewHoy(){
- var t=today(),all=S.deliveries.filter(function(d){return d.date===t}),pd=pend(),dn=all.filter(function(d){return d.done}),cob=0,por=0;
- all.forEach(function(d){if(d.paid)cob+=+d.amount||0;else por+=+d.amount||0});
+ var t=today(),all=S.deliveries.filter(function(d){return d.date===t}),pd=pend(),dn=all.filter(function(d){return d.done}),fl=all.filter(function(d){return d.failed}),cob=0,por=0;
+ all.forEach(function(d){if(d.paid)cob+=+d.amount||0;else if(!d.failed)por+=+d.amount||0});
  var h='<h1>Mi ruta de hoy</h1><p class="sub">'+new Date().toLocaleDateString('es-GT',{weekday:'long',day:'numeric',month:'long'})+'</p>'+
- '<div class="tot"><div class="g"><b>'+money(cob)+'</b><span>Cobrado</span></div><div class="w"><b>'+money(por)+'</b><span>Por cobrar</span></div><div><b>'+dn.length+'/'+all.length+'</b><span>Entregadas</span></div></div>'+
+ '<div class="tot"><div class="g"><b>'+money(cob)+'</b><span>Cobrado</span></div><div class="w"><b>'+money(por)+'</b><span>Por cobrar</span></div><div><b>'+dn.length+'/'+all.length+'</b><span>Entregadas'+(fl.length?' · '+fl.length+' fallidas':'')+'</span></div></div>'+
  '<div class="row" style="margin-bottom:10px"><button class="p grow" onclick="toggleAdd()">'+(S.adding?'Cancelar':'+ Agregar entrega')+'</button>'+
  (pd.length>1?'<button class="ok grow" onclick="sortRoute()">Ordenar ruta</button>':'')+'</div>';
  if(S.adding)h+=formHtml();
  if(!all.length&&!S.adding)h+='<div class="empty">Aún no hay entregas hoy.<br>Agrega una o elige clientes fijos en la pestaña Clientes.</div>';
  pd.forEach(function(d,i){h+=stopHtml(d,i)});
  if(dn.length){h+='<h2>Ya entregadas</h2>';dn.forEach(function(d,i){h+=stopHtml(d,i)})}
+ if(fl.length){h+='<h2>No se pudo entregar</h2>';fl.forEach(function(d,i){h+=stopHtml(d,i)})}
  return h;
 }
 
@@ -204,8 +257,16 @@ function addClientToday(id){var c=S.clients.find(function(x){return x.id===id});
  S.deliveries.push({id:uid(),date:today(),name:c.name,phone:c.phone,notes:c.notes,lat:c.lat,lng:c.lng,amount:0,paid:false,done:false});save();go('hoy')}
 function delClient(id){if(!confirm('¿Eliminar este cliente?'))return;S.clients=S.clients.filter(function(c){return c.id!==id});save();render()}
 function setCfg(){S.cfg.cc=gv('c_cc').replace(/\D/g,'')||'502';save();alert('Guardado')}
+function trochasCard(){
+ var h='<div class="card"><div class="nm">Trochas</div><p class="ad" style="margin:4px 0 8px">Márcalas una vez en el mapa y sus nombres quedan visibles siempre.</p>';
+ for(var n=1;n<=14;n++){var ok=!!S.trochas[n];
+  h+='<div class="row" style="justify-content:space-between;margin-top:6px"><span>Trocha '+n+(ok?' ✓':'')+'</span><span class="row">'+(ok?'<button class="sm" onclick="seeTr('+n+')">Ver</button>':'')+'<button class="sm" onclick="markTr('+n+')">'+(ok?'Cambiar':'Marcar')+'</button></span></div>'}
+ h+='<button class="sm" style="margin-top:10px" onclick="loadOSM(true)">Buscar calles dibujadas en el mapa</button>';return h+'</div>';
+}
+function markTr(n){S.pickTr=n;S.tab='hoy';S.adding=false;S.pick=false;render();window.scrollTo(0,0)}
+function seeTr(n){S.tab='hoy';render();map.setView(S.trochas[n],16);window.scrollTo(0,0)}
 function exportData(){
- var txt=JSON.stringify({clients:S.clients,deliveries:S.deliveries,cfg:S.cfg}),name='respaldo-ruta-'+today()+'.json';
+ var txt=JSON.stringify({clients:S.clients,deliveries:S.deliveries,cfg:S.cfg,trochas:S.trochas}),name='respaldo-ruta-'+today()+'.json';
  try{var f=new File([txt],name,{type:'application/json'});
   if(navigator.canShare&&navigator.canShare({files:[f]})){navigator.share({files:[f],title:name}).catch(function(){});return}}catch(e){}
  var a=document.createElement('a');a.href=URL.createObjectURL(new Blob([txt],{type:'application/json'}));a.download=name;document.body.appendChild(a);a.click();a.remove();
@@ -214,14 +275,14 @@ function importData(inp){
  var f=inp.files[0];if(!f)return;var r=new FileReader();
  r.onload=function(){try{var d=JSON.parse(r.result);if(!d.clients||!d.deliveries)throw 0;
   if(!confirm('Esto reemplaza los datos actuales de este teléfono. ¿Continuar?'))return;
-  S.clients=d.clients;S.deliveries=d.deliveries;S.cfg=d.cfg||S.cfg;save();render();alert('Respaldo restaurado')}
+  S.clients=d.clients;S.deliveries=d.deliveries;S.cfg=d.cfg||S.cfg;S.trochas=d.trochas||S.trochas;save();render();alert('Respaldo restaurado')}
   catch(e){alert('Ese archivo no es un respaldo válido.')}};
  r.readAsText(f);
 }
 function viewClientes(){
  var h='<h1>Clientes</h1><p class="sub">Tus clientes fijos con su ubicación. Toca “A la ruta” y ajusta el monto.</p>'+
  '<div class="card"><label>Código de país para WhatsApp</label><input id="c_cc" inputmode="numeric" value="'+esc(S.cfg.cc)+'"><button class="sm" style="margin-top:10px" onclick="setCfg()">Guardar</button></div>'+
- '<div class="card"><div class="nm">Respaldo</div><p class="ad" style="margin:4px 0 8px">Guarda tus clientes e historial en un archivo. Úsalo antes de cambiar de teléfono.</p>'+
+ trochasCard()+'<div class="card"><div class="nm">Respaldo</div><p class="ad" style="margin:4px 0 8px">Guarda tus clientes e historial en un archivo. Úsalo antes de cambiar de teléfono.</p>'+
  '<button class="sm p" onclick="exportData()">Guardar respaldo</button>'+
  '<label>Restaurar desde un respaldo</label><input type="file" accept=".json,application/json" onchange="importData(this)"></div>';
  if(!S.clients.length)h+='<div class="empty">Se guardan solos al agregar una entrega.</div>';
@@ -233,25 +294,26 @@ function viewClientes(){
 function viewHist(){
  var g={};S.deliveries.forEach(function(d){(g[d.date]=g[d.date]||[]).push(d)});
  var days=Object.keys(g).sort().reverse(),wk=0,rows='';
- days.forEach(function(k){var l=g[k],c=0,p=0,n=0;l.forEach(function(d){if(d.paid)c+=+d.amount||0;else p+=+d.amount||0;if(d.done)n++});
+ days.forEach(function(k){var l=g[k],c=0,p=0,n=0,f=0;l.forEach(function(d){if(d.paid)c+=+d.amount||0;else if(!d.failed)p+=+d.amount||0;if(d.done)n++;if(d.failed)f++});
   var dt=new Date(k+'T12:00:00');if((new Date()-dt)/864e5<7)wk+=c;
-  rows+='<div class="card"><div class="nm">'+dt.toLocaleDateString('es-GT',{weekday:'long',day:'numeric',month:'short'})+'</div><div class="row" style="margin-top:6px"><span class="tag paid">Cobrado '+money(c)+'</span><span class="tag due">Por cobrar '+money(p)+'</span><span class="tag">'+n+'/'+l.length+' entregas</span></div></div>'});
+  rows+='<div class="card"><div class="nm">'+dt.toLocaleDateString('es-GT',{weekday:'long',day:'numeric',month:'short'})+'</div><div class="row" style="margin-top:6px"><span class="tag paid">Cobrado '+money(c)+'</span><span class="tag due">Por cobrar '+money(p)+'</span><span class="tag">'+n+'/'+l.length+' entregas</span>'+(f?'<span class="tag due">'+f+' no entregadas</span>':'')+'</div></div>'});
  return '<h1>Historial</h1><p class="sub">Cobrado en los últimos 7 días: <b>'+money(wk)+'</b></p>'+(rows||'<div class="empty">Cuando completes entregas, tus días aparecen aquí.</div>');
 }
 
 /* ---------- RENDER ---------- */
-function go(t){S.tab=t;S.adding=false;S.pick=false;render();window.scrollTo(0,0)}
+function go(t){S.tab=t;S.adding=false;S.pick=false;S.pickTr=null;render();window.scrollTo(0,0)}
 function render(){
  var v=S.tab==='hoy'?viewHoy():S.tab==='clientes'?viewClientes():viewHist();
  var y=window.scrollY;document.getElementById('app').innerHTML=v;
  document.getElementById('mapwrap').style.display=S.tab==='hoy'?'block':'none';
- document.getElementById('banner').style.display=S.pick?'block':'none';
+ var bn=document.getElementById('banner');bn.style.display=(S.pick||S.pickTr)?'block':'none';bn.textContent=S.pickTr?'Toca el mapa donde está la Trocha '+S.pickTr:'Toca el mapa para marcar la casa del cliente';
  document.getElementById('nav').innerHTML=[['hoy','Ruta'],['clientes','Clientes'],['hist','Historial']].map(function(t){
   return '<button class="'+(S.tab===t[0]?'on':'')+'" onclick="go(\''+t[0]+'\')">'+t[1]+'</button>'}).join('');
  if(S.tab==='hoy'){map.invalidateSize();drawMap()}
  window.scrollTo(0,y);
 }
-load();render();fitAll();
+load();S.trochas=Object.assign({},DEF,S.trochas);render();fitAll();map.setView(S.trochas[10],14);
+function zc(){map.getContainer().classList.toggle('zlow',map.getZoom()<15)}map.on('zoomend',zc);zc();loadOSM();
 </script>
 </body>
 </html>

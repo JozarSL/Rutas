@@ -101,22 +101,37 @@ var EX={6:[[14.044965,-91.327398],[14.06931,-91.355841],[14.08158,-91.369775]],7
 function roadPts(n){var A=S.trochas[n],e=EX[n];
  if(e)return [e[0],A,e[1],e[2]];
  return [0,1,2].map(function(i){return [A[0]+OFF[i][0],A[1]+OFF[i][1]]}).slice(0,1).concat([A]).concat([1,2].map(function(i){return [A[0]+OFF[i][0],A[1]+OFF[i][1]]}))}
-var osmWays=[],OK='ruta-osm-v1';
+var osmWays=[],OK='ruta-osm-v2',osmL=L.layerGroup().addTo(map),connMemo={};
+function netDef(){var pt={},sg=[],n;
+ for(n=1;n<=14;n++)if(S.trochas[n])pt['A'+n]=S.trochas[n];
+ for(n=1;n<=13;n++){if(!S.trochas[n])continue;var P=roadPts(n);pt['D'+n]=P[0];pt['V'+n]=P[2];pt['B'+n]=P[3];
+  sg.push(['D'+n,'A'+n,1.3,'T'],['A'+n,'V'+n,1.3,'T'],['V'+n,'B'+n,1.3,'T'])}
+ for(n=1;n<14;n++)if(pt['A'+n]&&pt['A'+(n+1)])sg.push(['A'+n,'A'+(n+1),1,'S']);
+ ['D','V','B'].forEach(function(k){for(var i=1;i<13;i++)if(pt[k+i]&&pt[k+(i+1)])sg.push([k+i,k+(i+1),1.6,'X'])});
+ return {pt:pt,sg:sg}}
+function netSegCoords(){var N=netDef();return N.sg.map(function(q){return [N.pt[q[0]],N.pt[q[1]],q[3]]})}
 function pdist(p,a,b){var k=111320*Math.cos(p[0]*Math.PI/180),px=p[1]*k,py=p[0]*110574,ax=a[1]*k,ay=a[0]*110574,bx=b[1]*k,by=b[0]*110574,dx=bx-ax,dy=by-ay,t=(dx||dy)?((px-ax)*dx+(py-ay)*dy)/(dx*dx+dy*dy):0;t=Math.max(0,Math.min(1,t));return Math.hypot(px-(ax+t*dx),py-(ay+t*dy))}
-function nearLines(p){var m=1e9;for(var n=1;n<=13;n++){if(!S.trochas[n])continue;var P=roadPts(n);for(var i=0;i<3;i++){var d=pdist(p,P[i],P[i+1]);if(d<m)m=d}}return m}
+function nearNet(p,SC,noX){var m=1e9;SC.forEach(function(q){if(noX&&q[2]==='X')return;var d=pdist(p,q[0],q[1]);if(d<m)m=d});return m}
+function drawOSM(){osmL.clearLayers();osmWays.forEach(function(w){
+ L.polyline(w.p,{color:w.m?'#f59e0b':'#a855f7',weight:w.m?4:3,opacity:.9,interactive:false}).addTo(osmL);
+ if(w.n)L.marker(w.p[Math.floor(w.p.length/2)],{interactive:false,icon:L.divIcon({className:'',html:'<div class="tro seg">'+esc(w.n)+'</div>',iconSize:[0,0]})}).addTo(osmL)})}
 function loadOSM(force){
- if(!force){try{var c=JSON.parse(localStorage.getItem(OK));if(c&&Date.now()-c.t<2592e6){osmWays=c.w;drawTrochas();return}}catch(e){}}
- var q='[out:json][timeout:40];way["highway"](13.98,-91.405,14.115,-91.30);out geom;';
+ if(!force){try{var c=JSON.parse(localStorage.getItem(OK));if(c&&c.v===2&&Date.now()-c.t<2592e6){osmWays=c.w;drawOSM();return}}catch(e){}}
+ var q='[out:json][timeout:60];way["highway"](13.98,-91.405,14.115,-91.30);out geom;';
  fetch('https://overpass-api.de/api/interpreter',{method:'POST',body:'data='+encodeURIComponent(q)}).then(function(r){return r.json()}).then(function(j){
-  var out=[];(j.elements||[]).forEach(function(e){if(!e.geometry)return;var pts=e.geometry.map(function(g){return [Math.round(g.lat*1e5)/1e5,Math.round(g.lon*1e5)/1e5]});
-   var ok=pts.filter(function(p){return nearLines(p)<70}).length;if(ok>=pts.length*0.6)out.push({p:pts,n:(e.tags&&e.tags.name)||''})});
-  osmWays=out;try{localStorage.setItem(OK,JSON.stringify({t:Date.now(),w:out}))}catch(e){}
-  drawTrochas();if(force)alert('Calles encontradas en el mapa: '+out.length)
+  var SC=netSegCoords(),out=[];
+  (j.elements||[]).forEach(function(e){if(!e.geometry||!e.nodes)return;var tg=e.tags||{},run=null;
+   function flush(){if(run&&run.p.length>1){var ok=run.p.filter(function(p){return nearNet(p,SC,true)<70}).length;run.m=ok>=run.p.length*0.6?1:0;out.push(run)}run=null}
+   e.geometry.forEach(function(g,k){var p=[Math.round(g.lat*1e5)/1e5,Math.round(g.lon*1e5)/1e5];
+    if(nearNet(p,SC,false)<350){if(!run)run={n:tg.name||'',h:tg.highway||'',i:[],p:[],m:0};run.i.push(e.nodes[k]);run.p.push(p)}else flush()});
+   flush()});
+  osmWays=out;connMemo={};try{localStorage.setItem(OK,JSON.stringify({v:2,t:Date.now(),w:out}))}catch(e){}
+  drawOSM();if(force)alert('Calles encontradas cerca de las trochas: '+out.length)
  }).catch(function(){if(force)alert('No se pudo consultar el mapa. Revisa tu internet e intenta de nuevo.')});
 }
 function drawRoad(){
  for(var n=1;n<=13;n++){if(S.trochas[n])L.polyline(roadPts(n),{color:'#f59e0b',weight:2,opacity:.8,interactive:false}).addTo(trL)}
- osmWays.forEach(function(w){L.polyline(w.p,{color:'#f59e0b',weight:4,opacity:.9,interactive:false}).addTo(trL);if(w.n)lbl(w.p[Math.floor(w.p.length/2)],w.n,'seg')});
+ var ND=netDef();ND.sg.forEach(function(q){if(q[3]==='X')L.polyline([ND.pt[q[0]],ND.pt[q[1]]],{color:'#a855f7',weight:1.5,opacity:.7,dashArray:'4 6',interactive:false}).addTo(trL)});
  for(var n=1;n<=13;n++){if(!S.trochas[n])continue;var P=roadPts(n);
   [['La Diecita',0],['Calle Vieja',1],['Calle del Banco',2]].forEach(function(q){var a=P[q[1]],b=P[q[1]+1];lbl([(a[0]+b[0])/2,(a[1]+b[1])/2],q[0],'seg sl')})}
  lbl([14.097614,-91.304359],'El Tigre','seg');
@@ -135,13 +150,9 @@ function drawMap(){
  if(S.me){if(meMk)map.removeLayer(meMk);meMk=L.circleMarker(S.me,{radius:8,color:'#fff',weight:3,fillColor:'#2563eb',fillOpacity:1}).addTo(map)}
  if(hasPos(S.draft)){tmpMk=L.marker([S.draft.lat,S.draft.lng],{icon:L.divIcon({className:'',html:'<div class="pin sel">+</div>',iconSize:[30,30],iconAnchor:[15,15]})}).addTo(map)}
  if(pts.length>1){
-  line=L.polyline(pts,{color:'#2563eb',weight:4,opacity:.5,dashArray:'6 8'}).addTo(map);
-  var tk=++rtoken,url='https://router.project-osrm.org/route/v1/driving/'+pts.map(function(q){return q[1]+','+q[0]}).join(';')+'?overview=full&geometries=geojson';
-  fetch(url).then(function(r){return r.json()}).then(function(j){
-   if(tk!==rtoken||!j.routes||!j.routes[0])return;
-   if(line)map.removeLayer(line);
-   line=L.geoJSON(j.routes[0].geometry,{style:{color:'#2563eb',weight:5,opacity:.85}}).addTo(map);
-  }).catch(function(){});
+  var gp=null;try{var G=buildGraph(pts);gp=[];for(var q=0;q<pts.length-1;q++)gp=gp.concat(G.path(q,q+1))}catch(e){gp=null}
+  var ok=gp&&gp.length>1;
+  line=L.polyline(ok?gp:pts,{color:'#2563eb',weight:4,opacity:.85,dashArray:ok?null:'6 8'}).addTo(map);
  }
 }
 function fitAll(){var b=[];if(S.me)b.push(S.me);pend().forEach(function(d){if(hasPos(d))b.push([d.lat,d.lng])});
@@ -159,17 +170,66 @@ function sortRoute(){
  locate(function(){doSort()});
  setTimeout(function(){if(!S.me)doSort()},16000);
 }
+/* ---------- GRAFO DE TROCHAS ---------- */
+function hm(a,b){var k=Math.cos((a[0]+b[0])/2*Math.PI/180),dy=(b[0]-a[0])*110574,dx=(b[1]-a[1])*111320*k;return Math.sqrt(dx*dx+dy*dy)}
+function snap(p,a,b){var k=111320*Math.cos(p[0]*Math.PI/180),ax=a[1]*k,ay=a[0]*110574,bx=b[1]*k,by=b[0]*110574,px=p[1]*k,py=p[0]*110574,dx=bx-ax,dy=by-ay,t=(dx||dy)?((px-ax)*dx+(py-ay)*dy)/(dx*dx+dy*dy):0;t=Math.max(0,Math.min(1,t));var pt=[a[0]+t*(b[0]-a[0]),a[1]+t*(b[1]-a[1])];return {t:t,pt:pt,d:hm(p,pt)}}
+function buildGraph(pts){
+ var ND=netDef(),nodes=[],adj=[],key={},E=[],PN=[],om={};
+ function nn(c){nodes.push(c);adj.push([]);return nodes.length-1}
+ function lk(i,j,len,f){adj[i].push([j,len*f,len]);adj[j].push([i,len*f,len])}
+ Object.keys(ND.pt).forEach(function(k){key[k]=nn(ND.pt[k])});
+ ND.sg.forEach(function(q){E.push({a:key[q[0]],b:key[q[1]],f:q[2],ins:[]})});
+ pts.forEach(function(p,k){var best=null,bi=-1;E.forEach(function(e,i){var q=snap(p,nodes[e.a],nodes[e.b]);if(!best||q.d<best.d){best=q;bi=i}});best.k=k;E[bi].ins.push(best)});
+ function onode(id,c){if(om[id]===undefined)om[id]=nn(c);return om[id]}
+ osmWays.forEach(function(w){var f=/^(primary|secondary|tertiary|trunk|residential)$/.test(w.h)?1:1.6;
+  for(var k=0;k<w.p.length-1;k++){var a=onode(w.i[k],w.p[k]),b=onode(w.i[k+1],w.p[k+1]);lk(a,b,hm(w.p[k],w.p[k+1]),f)}});
+ var sig=osmWays.length+'|'+JSON.stringify(ND.pt);
+ if(connMemo.sig!==sig){connMemo={sig:sig,list:[]};var seen={};
+  osmWays.forEach(function(w){w.p.forEach(function(p,k){var id=w.i[k];if(seen[id])return;seen[id]=1;var best=null,bi=-1;
+   E.forEach(function(e,i){var q=snap(p,nodes[e.a],nodes[e.b]);if(!best||q.d<best.d){best=q;bi=i}});
+   if(best&&best.d<50){best.e=bi;best.id=id;connMemo.list.push(best)}})})}
+ connMemo.list.forEach(function(c){E[c.e].ins.push({t:c.t,pt:c.pt,d:c.d,osm:om[c.id]})});
+ E.forEach(function(e){e.ins.sort(function(x,y){return x.t-y.t});var prev=e.a;
+  e.ins.forEach(function(q){var sn=nn(q.pt);lk(prev,sn,hm(nodes[prev],q.pt),e.f);
+   if(q.osm!==undefined)lk(sn,q.osm,q.d+1,1.5);else{var pn=nn(pts[q.k]);lk(sn,pn,q.d+1,1.5);PN[q.k]=pn}prev=sn});
+  lk(prev,e.b,hm(nodes[prev],nodes[e.b]),e.f)});
+ var N=nodes.length,R=[];
+ function hpush(h,x){h.push(x);var i=h.length-1;while(i>0){var p=(i-1)>>1;if(h[p][0]<=h[i][0])break;var t=h[p];h[p]=h[i];h[i]=t;i=p}}
+ function hpop(h){var top=h[0],last=h.pop();if(h.length){h[0]=last;var i=0,n=h.length;for(;;){var l=2*i+1,r=l+1,m=i;if(l<n&&h[l][0]<h[m][0])m=l;if(r<n&&h[r][0]<h[m][0])m=r;if(m===i)break;var t=h[m];h[m]=h[i];h[i]=t;i=m}}return top}
+ function dj(src){var d=[],pv=[],i;for(i=0;i<N;i++){d.push(1e12);pv.push(-1)}d[src]=0;var h=[[0,src]];
+  while(h.length){var x=hpop(h),u=x[1];if(x[0]>d[u])continue;adj[u].forEach(function(e){var nd=x[0]+e[1];if(nd<d[e[0]]){d[e[0]]=nd;pv[e[0]]=u;hpush(h,[nd,e[0]])}})}
+  return {d:d,pv:pv}}
+ pts.forEach(function(p,k){R[k]=dj(PN[k])});
+ var D=pts.map(function(p,i){return pts.map(function(q,j){return R[i].d[PN[j]]})});
+ function path(i,j){var o=[],c=PN[j],pv=R[i].pv;while(c>=0){o.unshift(nodes[c]);c=pv[c]}return o}
+ return {D:D,path:path};
+}
+function routeCost(D,o){var c=0;for(var k=0;k<o.length-1;k++)c+=D[o[k]][o[k+1]];return c}
+function bestOrder(D,n,start){
+ function greedy(s){var o=[s],left=[],i;for(i=0;i<n;i++)if(i!==s)left.push(i);
+  while(left.length){var c=o[o.length-1],bi=0;left.forEach(function(x,k){if(D[c][x]<D[c][left[bi]])bi=k});o.push(left.splice(bi,1)[0])}return o}
+ function improve(o){var again=true,best=routeCost(D,o);
+  while(again){again=false;for(var i=1;i<o.length-1;i++)for(var j=i+1;j<o.length;j++){
+   var t=o.slice(0,i).concat(o.slice(i,j+1).reverse(),o.slice(j+1)),c=routeCost(D,t);if(c<best-1e-6){o=t;best=c;again=true}}}
+  return o}
+ if(start!==null)return improve(greedy(start));
+ var bo=null,bc=1e18;for(var s=0;s<n;s++){var o=improve(greedy(s)),c=routeCost(D,o);if(c<bc){bc=c;bo=o}}return bo;
+}
 function doSort(){
  var t=today(),idx=[],items=[];
  S.deliveries.forEach(function(d,i){if(d.date===t&&!d.done&&!d.failed){idx.push(i);items.push(d)}});
  var withPos=items.filter(hasPos),noPos=items.filter(function(d){return !hasPos(d)}),out=[];
- var cur=S.me||(withPos[0]?[withPos[0].lat,withPos[0].lng]:null);
- while(withPos.length){var bi=0,bd=1e9;withPos.forEach(function(d,k){var x=dist(cur,[d.lat,d.lng]);if(x<bd){bd=x;bi=k}});
-  var n=withPos.splice(bi,1)[0];out.push(n);cur=[n.lat,n.lng]}
+ if(withPos.length){
+  var off=S.me?1:0,pts=(S.me?[S.me]:[]).concat(withPos.map(function(d){return [d.lat,d.lng]}));
+  var G=buildGraph(pts),ord=bestOrder(G.D,pts.length,S.me?0:null);
+  var km=0;for(var k=0;k<ord.length-1;k++){var pa=G.path(ord[k],ord[k+1]);for(var z=1;z<pa.length;z++)km+=hm(pa[z-1],pa[z])}S.km=km/1000;
+  out=ord.filter(function(i){return i>=off}).map(function(i){return withPos[i-off]});
+ }
  out=out.concat(noPos);idx.forEach(function(p,k){S.deliveries[p]=out[k]});
  save();render();fitAll();
 }
 function act(a,id){
+ S.km=0;
  var d=byId(id),ix=S.deliveries.indexOf(d);
  if(a==='done'){d.done=true;d.failed=false;d.reason='';d.doneAt=Date.now();trackPos(d)}
  else if(a==='undo'){d.done=false;d.failed=false;d.reason='';d.doneAt=0;d.dlat=d.dlng=undefined}
@@ -212,6 +272,7 @@ function viewHoy(){
  '<div class="tot"><div class="g"><b>'+money(cob)+'</b><span>Cobrado</span></div><div class="w"><b>'+money(por)+'</b><span>Por cobrar</span></div><div><b>'+dn.length+'/'+all.length+'</b><span>Entregadas'+(fl.length?' · '+fl.length+' fallidas':'')+'</span></div></div>'+
  '<div class="row" style="margin-bottom:10px"><button class="p grow" onclick="toggleAdd()">'+(S.adding?'Cancelar':'+ Agregar entrega')+'</button>'+
  (pd.length>1?'<button class="ok grow" onclick="sortRoute()">Ordenar ruta</button>':'')+'</div>';
+ if(S.km)h+='<p class="sub">Ruta estimada por las trochas: <b>'+S.km.toFixed(1)+' km</b></p>';
  if(S.adding)h+=formHtml();
  if(!all.length&&!S.adding)h+='<div class="empty">Aún no hay entregas hoy.<br>Agrega una o elige clientes fijos en la pestaña Clientes.</div>';
  pd.forEach(function(d,i){h+=stopHtml(d,i)});
